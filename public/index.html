@@ -265,7 +265,7 @@ $("save").onclick = async () => {
 
 async function del(s){
   if(!confirm(`delete "${s.name}"?`)) return;
-  let p = sessionStorage.getItem("adm") || prompt("admin password:");
+  const p = prompt("admin password to delete:");
   if(!p) return;
   $("fPass").value = p;
   try{ await api("DELETE", `/api/scripts?name=${encodeURIComponent(s.name)}`); await load(); }
