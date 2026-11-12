@@ -1,0 +1,8 @@
+{
+  "functions": {
+    "api/*.js": { "includeFiles": "seed/**" }
+  },
+  "rewrites": [
+    { "source": "/:name.sh", "destination": "/api/raw?name=:name" }
+  ]
+}
