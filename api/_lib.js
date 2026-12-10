@@ -74,4 +74,36 @@ async function checkAuth(req) {
   return { code: 401, error: "wrong password" };
 }
 
-module.exports = { redis, slugify, normalize, ensureSeed, checkAuth, NAME_RE, RESERVED, MAX_CONTENT };
+/* ---------- private (password-protected) scripts ---------- */
+// ds:priv holds name -> JSON {s: salt, h: scrypt hash}. Plain passwords are never stored.
+function hashPw(pw) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(String(pw), salt, 32);
+  return JSON.stringify({ s: salt.toString("hex"), h: hash.toString("hex") });
+}
+function verifyPw(pw, rec) {
+  try {
+    const { s, h } = JSON.parse(rec);
+    const x = crypto.scryptSync(String(pw), Buffer.from(s, "hex"), 32);
+    return crypto.timingSafeEqual(x, Buffer.from(h, "hex"));
+  } catch { return false; }
+}
+
+// Password comes in the x-script-password header. The script's own password OR the
+// admin password (owner) both work. Returns null when OK, or {code, error}.
+async function checkScriptAccess(req, name, rec) {
+  const supplied = String(req.headers["x-script-password"] || "");
+  if (!supplied) return { code: 401, error: "this script is private: password required" };
+  const ip = String(req.headers["x-forwarded-for"] || "x").split(",")[0].trim();
+  const key = `ds:pfail:${ip}:${name}`;
+  const n = parseInt((await redis("GET", key)) || "0", 10);
+  if (n >= 10) return { code: 429, error: "too many attempts, try again in 10 minutes" };
+  const admin = process.env.ADMIN_PASSWORD;
+  const ok = verifyPw(supplied, rec) || (admin && crypto.timingSafeEqual(sha(supplied), sha(admin)));
+  if (ok) return null;
+  await redis("INCR", key);
+  await redis("EXPIRE", key, 600);
+  return { code: 401, error: "wrong password" };
+}
+
+module.exports = { redis, slugify, normalize, ensureSeed, checkAuth, hashPw, checkScriptAccess, NAME_RE, RESERVED, MAX_CONTENT };
